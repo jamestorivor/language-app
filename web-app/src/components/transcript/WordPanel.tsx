@@ -95,7 +95,7 @@ export default function WordPanel({ word, language = "ja", anchor, onClose, onCh
           <button type="button" onClick={onClose} aria-label={t("Close word details")}>×</button>
         </header>
         <section className="panel-study">
-          <p className="panel-study-word" lang={language}>{word.lookup_form}{language === "ja" && reading ? ` / ${reading}` : ""}</p>
+          <p className="panel-study-word" lang={language}>{word.lookup_form}{language === "ja" && word.text === word.lookup_form && reading ? ` / ${reading}` : ""}</p>
           <label htmlFor="study-sentence"><strong>{t("Sentence to study")}</strong></label>
           <p>{sentenceNeedsReview ? t("No sentence boundary was found. Trim the text to the sentence you want; keep the selected word and match the transcript.") : t("Check the sentence and edit it if needed. It must contain the selected word and match the transcript.")}</p>
           <textarea id="study-sentence" lang={language} value={studySentence} onChange={(event) => setStudySentence(event.target.value)} rows={3} disabled={studySaving} />

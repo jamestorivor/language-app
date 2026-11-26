@@ -83,6 +83,20 @@ def test_opt_in_multiple_sentences_and_clear_only_wont_learn(setup):
     assert len(client.get("/api/study/cards").json()) == 2
 
 
+
+def test_inflected_japanese_card_keeps_context_and_uses_base_reading(setup):
+    client, db = setup
+    db.scalar(select(PodcastTranscript).where(PodcastTranscript.podcast_chunk_id == 11)).text = "ご飯を食べました。"
+    db.commit()
+    response = client.post("/api/study/cards", json=payload(
+        sentence="ご飯を食べました。", sentence_end=9, target_start=3, target_end=8,
+        target_text="食べました", dictionary_form="食べる", reading="たべました"))
+    assert response.status_code == 200
+    card = response.json()
+    assert (card["dictionary_form"], card["reading"], card["target_text"]) == ("食べる", "たべる", "食べました")
+    assert client.get("/api/study/cards").json()[0]["target_text"] == "食べました"
+
+
 def test_review_is_atomic_and_stale_version_rejected(setup):
     client, db = setup
     card = client.post("/api/study/cards", json=payload()).json()

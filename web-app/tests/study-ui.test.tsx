@@ -45,6 +45,16 @@ beforeEach(() => {
 afterEach(cleanup);
 
 describe("review", () => {
+  it("shows the Japanese base form while retaining the sentence form in context", async () => {
+    const user = userEvent.setup();
+    vi.mocked(studyApi.getStudyCards).mockResolvedValue([card({ target_text: "食べました", dictionary_form: "食べる", reading: "たべる", sentence: "食べました。", sentence_end: 6, target_end: 5 })]);
+    show(<Study />);
+    expect(await screen.findByRole("heading", { name: "食べる" })).toBeTruthy();
+    expect(screen.getByText("たべる")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Show answer" }));
+    expect(screen.getByRole("region", { name: "Source sentence" }).textContent).toContain("食べました。");
+  });
+
   it("hides the answer and rating controls until the user reveals it", async () => {
     const user = userEvent.setup();
     show(<Study />);
@@ -252,6 +262,14 @@ it("can retry loading study progress without blocking navigation", async () => {
 });
 
 describe("Study List", () => {
+  it("uses the Japanese base form for the card and its actions", async () => {
+    vi.mocked(studyApi.getStudyCards).mockResolvedValue([card({ target_text: "食べました", dictionary_form: "食べる", reading: "たべる", sentence: "食べました。", sentence_end: 6, target_end: 5 })]);
+    show(<StudyList />);
+    expect(await screen.findByRole("heading", { name: "食べる" })).toBeTruthy();
+    expect(screen.getByRole("button", { name: "Edit 食べる" })).toBeTruthy();
+    expect(screen.getByText("食べました").closest("mark")).toBeTruthy();
+  });
+
   it("filters enrolled cards by status and familiarity without starting a review", async () => {
     const user = userEvent.setup();
     vi.mocked(studyApi.getStudyCards).mockResolvedValue([

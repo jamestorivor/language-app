@@ -113,6 +113,22 @@ describe("study action in word popup", () => {
     expect(studyApi.addStudyCard).not.toHaveBeenCalled();
   });
 
+  it("adds the dictionary form alongside the inflected sentence text", async () => {
+    const user = userEvent.setup();
+    const inflected = { ...word, text: "食べました", lookup_form: "食べる", start_idx: 0, end_idx: 5 };
+    vi.mocked(japaneseApi.fetchJapaneseTokenGroups).mockResolvedValue([inflected]);
+    vi.mocked(studyApi.addStudyCard).mockResolvedValue({ id: 1, word_id: 7 } as never);
+    const { container } = render(<InteractiveTranscript text="食べました。" language="ja" segmentId={3} />);
+    await within(screen.getByRole("region", { name: "Words in this segment" })).findByRole("button", { name: "食べました" });
+    await user.click(container.querySelector<HTMLButtonElement>(".transcript-text button.transcript-word")!);
+    await user.click(screen.getByRole("button", { name: "Add to Study" }));
+    expect(screen.getByText("食べる")).toBeTruthy();
+    await user.click(screen.getByRole("button", { name: "Add to Study" }));
+    expect(studyApi.addStudyCard).toHaveBeenCalledWith(expect.objectContaining({
+      dictionary_form: "食べる", target_text: "食べました", sentence: "食べました。",
+    }));
+  });
+
   it("submits the edited transcript sentence only when the user confirms", async () => {
     const user = userEvent.setup();
     vi.mocked(studyApi.addStudyCard).mockResolvedValue({ id: 1, word_id: 7, sentence: "猫が", sentence_start: 0, sentence_end: 2 } as never);

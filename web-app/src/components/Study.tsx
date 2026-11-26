@@ -204,8 +204,8 @@ export default function Study() {
             <p className="rounded-full bg-stone-100 px-3 py-1 text-xs font-semibold text-stone-700" aria-label={familiarity ? t("Familiarity {level} of 5", { level: familiarity }) : t("Familiarity unrated")}>{familiarity ? t("Familiarity {level} / 5", { level: familiarity }) : t("Unrated")}</p>
           </div>
           <div className="review-prompt">
-          <h2 className="mt-8 break-words text-3xl font-bold leading-relaxed text-stone-950 sm:text-4xl" lang={card.language ?? "ja"}>{card.target_text}</h2>
-          {card.reading && card.reading !== card.target_text && <p className="mt-2 text-lg text-stone-500" lang={card.language ?? "ja"}>{card.reading}</p>}
+          <h2 className="mt-8 break-words text-3xl font-bold leading-relaxed text-stone-950 sm:text-4xl" lang={card.language ?? "ja"}>{card.language !== "en" ? card.dictionary_form || card.target_text : card.target_text}</h2>
+          {card.reading && card.reading !== (card.language !== "en" ? card.dictionary_form || card.target_text : card.target_text) && <p className="mt-2 text-lg text-stone-500" lang={card.language ?? "ja"}>{card.reading}</p>}
 
           </div>
 

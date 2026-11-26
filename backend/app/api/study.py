@@ -18,6 +18,7 @@ from app.db.models.japanese_vocab import JapaneseDictionary, JapaneseWordFamilia
 from app.db.models.english_vocab import EnglishDictionary, EnglishWordFamiliarity
 from app.db.models.english_study import EnglishStudyCard, EnglishStudyMembership, EnglishStudyOccurrence, EnglishStudyFamiliarity, EnglishStudyReview, EnglishStudySchedule
 from app.services.english_vocab import _dictionary_senses
+from app.services.japanese_vocab.parser import katakana_to_hiragana, parse_japanese_text
 from app.db.models.study import StudyCard, StudyMembership, VocabularyOccurrence, WordStudyFamiliarity, WordStudyReview, WordStudySchedule
 from app.db.models.user import User
 from app.db.session import get_db
@@ -272,6 +273,9 @@ def add_card(request: AddCardRequest, db: Session = Depends(get_db), user_id: in
     if entry is None:
         raise HTTPException(status_code=404, detail="Word not found")
     senses = _dictionary_senses(entry.meaning) if language == "en" else entry.senses
+    reading = request.reading
+    if language == "ja" and request.dictionary_form and request.dictionary_form != target:
+        reading = katakana_to_hiragana("".join(token.katakana_reading for token in parse_japanese_text(request.dictionary_form)))
     occurrence = json.dumps([request.segment_id, request.word_id, request.sentence_start, request.sentence_end, sentence], ensure_ascii=False)
     key = hashlib.sha256(occurrence.encode("utf-8")).hexdigest()
     now = utc_now()
@@ -280,7 +284,7 @@ def add_card(request: AddCardRequest, db: Session = Depends(get_db), user_id: in
         if existing is None:
             card = StudyCard(user_id=user_id, word_id=request.word_id, occurrence_key=key,
                 episode_id=chunk.podcast_id, segment_id=chunk.id, episode_title=chunk.episode.title,
-                sentence=sentence, target_text=target, dictionary_form=request.dictionary_form, reading=request.reading,
+                sentence=sentence, target_text=target, dictionary_form=request.dictionary_form, reading=reading,
                 definitions=["; ".join(sense.get("glosses", [])) for sense in senses if sense.get("glosses")],
                 sentence_start=request.sentence_start, sentence_end=request.sentence_end,
                 target_start=request.target_start, target_end=request.target_end, created_at=now, due_at=now,
