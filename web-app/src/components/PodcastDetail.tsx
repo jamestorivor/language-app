@@ -1,8 +1,8 @@
 import { useLanguage } from "../i18n-context";
 import { useCallback, useEffect, useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 import type { EpisodeResponse, SegmentResponse, EpisodeVocabulary } from "../contracts/podcast";
-import { getEpisodeById, getSegmentById, getVocabulary } from "../api/podcast";
+import { getEpisodeById, getSegmentById, getSegments, getVocabulary } from "../api/podcast";
 import { formatTime } from "../utils/formatTime";
 import parsePodcastLink from "../utils/urlParser";
 import VocabularySummary from "./VocabularySummary";
@@ -42,6 +42,8 @@ function SegmentDetail({ segmentId }: { segmentId: string | undefined }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [vocabulary, setVocabulary] = useState<EpisodeVocabulary | null>(null);
   const [vocabularyError, setVocabularyError] = useState(false);
+  const [segments, setSegments] = useState<SegmentResponse[] | null>(null);
+  const [segmentsError, setSegmentsError] = useState(false);
   const [isPinned, setIsPinned] = useState(false);
   const [pinnedSize, setPinnedSize] = useState(1);
 
@@ -84,11 +86,24 @@ function SegmentDetail({ segmentId }: { segmentId: string | undefined }) {
 
   useEffect(() => { refreshVocabulary(); }, [refreshVocabulary]);
 
+  const podcastId = segment?.podcast_id;
+  useEffect(() => {
+    if (podcastId === undefined) return;
+    let active = true;
+    void getSegments(podcastId)
+      .then((result) => { if (active) setSegments(result); })
+      .catch(() => { if (active) setSegmentsError(true); });
+    return () => { active = false; };
+  }, [podcastId]);
+
   if (contextRedirecting || (loadError && contextLoading)) return <p role="status">{t("Finding the original sentence…")}</p>;
   if (loadError) return <p role="alert">{t(contextKey ? "The original segment is unavailable. Your saved sentence is preserved." : loadError)}</p>;
   if (!segment) return <>{t("Loading...")}</>;
   const transcriptContext = source && segment.transcript ? verifiedTranscriptContext(segment.transcript.text, source, segment.id) : null;
   const contextTime = transcriptContext && source ? verifiedCueTime(source, segment.start_time, segment.end_time) : null;
+  const segmentIndex = segments?.findIndex((item) => item.id === segment.id) ?? -1;
+  const previousSegment = segmentIndex > 0 ? segments?.[segmentIndex - 1] : undefined;
+  const nextSegment = segmentIndex >= 0 ? segments?.[segmentIndex + 1] : undefined;
   return (
       <div className={isPinned ? "pb-0" : "pb-36 sm:pb-0"}>
         <p className="mt-7 text-xs font-bold uppercase tracking-[0.16em] text-emerald-800">{t("Listening practice")}</p>
@@ -116,6 +131,17 @@ function SegmentDetail({ segmentId }: { segmentId: string | undefined }) {
           </section>
           {vocabularyError ? <p role="alert" className="text-sm text-red-700">{t("Could not load the vocabulary estimate.")}</p> : vocabulary ? <VocabularySummary comparison={vocabulary.segments[String(segment.id)]} baselineAt={vocabulary.baseline_at} addedAt={vocabulary.added_at} /> : <p className="text-sm text-stone-500">{t("Calculating vocabulary estimate…")}</p>}
           <InteractiveTranscript onRatingSaved={refreshVocabulary} key={`${segment.id}-${segment.episode_language}`} text={segment.transcript?.text ?? ""} language={segment.episode_language} segmentId={segment.id} context={transcriptContext} />
+          <nav aria-label={t("Segment navigation")} className="flex flex-wrap items-center justify-between gap-3 border-t border-stone-200 pt-6">
+            {[
+              { target: previousSegment, label: t("← Previous segment") },
+              { target: nextSegment, label: t("Next segment →") },
+            ].map(({ target, label }) => target ? (
+              <Link key={label} to={`/podcasts/segments/${target.id}`} state={{ segment: target }} onClick={() => window.scrollTo({ top: 0 })} className="rounded-lg border border-stone-300 bg-white px-4 py-2 text-sm font-semibold text-stone-700 hover:bg-stone-100 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">{label}</Link>
+            ) : (
+              <button key={label} type="button" disabled className="rounded-lg border border-stone-200 px-4 py-2 text-sm font-semibold text-stone-400">{label}</button>
+            ))}
+          </nav>
+          {segmentsError && <p role="alert" className="text-sm text-red-700">{t("Could not load segment navigation.")}</p>}
         </div>
       </div>
     );

@@ -1,6 +1,7 @@
 """Import EJDict's UTF-8 tab-separated source, preserving its Japanese notation."""
 import argparse
 from collections import defaultdict
+import gzip
 from pathlib import Path
 import unicodedata
 from zipfile import ZipFile
@@ -12,6 +13,8 @@ from app.db.session import SessionLocal
 from app.db.vocabulary_levels import english_levels
 
 DEFAULT_SOURCE = Path(__file__).resolve().parents[3] / "data" / "EJDict.zip"
+DEFAULT_SUPPLEMENT = Path(__file__).resolve().parents[3] / "data" / "english_supplement.tsv.gz"
+CURATED_SUPPLEMENT = Path(__file__).resolve().parents[1] / "data" / "english_supplement.tsv"
 BATCH_SIZE = 500
 
 
@@ -78,6 +81,35 @@ def import_entries(session, entries: dict[str, str]) -> tuple[int, int]:
     return added, updated
 
 
+def import_supplement(session, entries: dict[str, str]) -> int:
+    """Add missing normalized headwords without changing existing entries or IDs."""
+    # Prefer lowercase spellings when a source contains case variants.
+    ordered = sorted(entries, key=lambda word: (word != word.casefold(), word))
+    seen: set[str] = set()
+    added = 0
+    for start in range(0, len(ordered), BATCH_SIZE):
+        words = ordered[start:start + BATCH_SIZE]
+        keys = {lookup_key(word) for word in words}
+        existing = set(session.scalars(select(EnglishDictionary.lookup_key).where(
+            EnglishDictionary.lookup_key.in_(keys)
+        )))
+        for word in words:
+            key = lookup_key(word)
+            if key in existing or key in seen:
+                continue
+            session.add(EnglishDictionary(headword=word, lookup_key=key, meaning=entries[word],
+                                          cefr_level=english_levels().get(key)))
+            seen.add(key)
+            added += 1
+        session.flush()
+    return added
+
+
+def read_supplement(path: Path) -> dict[str, str]:
+    with gzip.open(path, "rt", encoding="utf-8") as source:
+        return dict(line.rstrip("\n").split("\t", 1) for line in source if line.strip())
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source", nargs="?", type=Path, default=DEFAULT_SOURCE,
@@ -86,7 +118,10 @@ def main() -> None:
     entries = read_entries(args.source)
     with SessionLocal.begin() as session:
         added, updated = import_entries(session, entries)
+        curated = import_supplement(session, read_entries(CURATED_SUPPLEMENT))
+        supplemental = import_supplement(session, read_supplement(DEFAULT_SUPPLEMENT))
     print(f"Imported {len(entries)} headwords: {added} added, {updated} updated.")
+    print(f"Added {curated} curated and {supplemental} supplemental headwords.")
 
 
 if __name__ == "__main__":

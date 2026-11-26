@@ -56,4 +56,4 @@ where = ["."]
 include = ["app", "app.*"]
 
 [tool.setuptools.package-data]
-app = ["data/*.csv", "data/openjlpt-*"]
+app = ["data/*.csv", "data/*.tsv", "data/*-NOTICE.md", "data/openjlpt-*"]

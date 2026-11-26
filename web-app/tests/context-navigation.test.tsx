@@ -12,7 +12,7 @@ import * as studyApi from "../src/api/study";
 
 vi.mock("../src/api/japanese", () => ({ fetchJapaneseTokenGroups: vi.fn(), updateWordFamiliarity: vi.fn() }));
 vi.mock("../src/api/study", () => ({ getStudyCards: vi.fn(), getStudySources: vi.fn(), addStudyCard: vi.fn() }));
-vi.mock("../src/api/podcast", () => ({ getSegmentById: vi.fn(), getEpisodeById: vi.fn(), getVocabulary: vi.fn() }));
+vi.mock("../src/api/podcast", () => ({ getSegmentById: vi.fn(), getEpisodeById: vi.fn(), getSegments: vi.fn(), getVocabulary: vi.fn() }));
 
 const text = "😀猫です。猫がいます。";
 const source: StudySource = {
@@ -25,6 +25,7 @@ beforeEach(() => {
   vi.resetAllMocks();
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.mocked(studyApi.getStudyCards).mockResolvedValue([]);
+  vi.mocked(podcastApi.getSegments).mockResolvedValue([]);
   vi.mocked(japaneseApi.fetchJapaneseTokenGroups).mockResolvedValue([]);
 });
 afterEach(() => { cleanup(); delete window.YT; vi.useRealTimers(); vi.unstubAllGlobals(); });

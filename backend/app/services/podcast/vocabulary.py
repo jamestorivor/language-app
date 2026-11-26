@@ -3,10 +3,10 @@ from collections import Counter
 from datetime import datetime, timezone
 from hashlib import sha256
 
-from sqlalchemy import delete, select
+from sqlalchemy import delete, func, select
 from sqlalchemy.orm import Session
 
-from app.db.models.english_vocab import EnglishWordFamiliarity
+from app.db.models.english_vocab import EnglishDictionary, EnglishWordFamiliarity
 from app.db.models.japanese_vocab import JapaneseWordFamiliarity
 from app.db.models.podcast import PodcastChunk, PodcastEpisode, PodcastVocabularyBaseline, PodcastVocabularyAnalysis
 from app.services.english_vocab import parse_english_text
@@ -46,7 +46,11 @@ def analyze_chunk(session: Session, chunk, language: str, cached):
     if not text.strip():
         return {}, 0
     # Bump the version if token matching or counting rules change.
-    fingerprint = sha256(("v5\0" + language + "\0" + text).encode()).hexdigest()
+    # The importer adds new IDs without replacing existing ones. Including the
+    # newest ID refreshes English analyses even if the import runs after deploy.
+    dictionary_version = str(session.scalar(select(func.max(EnglishDictionary.word_id))) or 0) if language == "en" else ""
+    parser_version = "v7" if language == "en" else "v6"
+    fingerprint = sha256((parser_version + "\0" + language + "\0" + dictionary_version + "\0" + text).encode()).hexdigest()
     if cached and cached.fingerprint == fingerprint:
         return cached.counts, cached.unmatched
     groups = parse_groups(session, text, chunk.user_id, language)

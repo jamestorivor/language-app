@@ -80,8 +80,9 @@ and [session token documentation](https://clerk.com/docs/guides/sessions/session
 
 ## English vocabulary
 
-English reading uses spaCy's small English pipeline for word forms and the
-EJDict-hand English-to-Japanese dictionary. On an existing database already at
+English reading uses spaCy's small English pipeline for word forms, the
+EJDict-hand English-to-Japanese dictionary, and an English–Japanese dictionary
+supplement. On an existing database already at
 the Alembic baseline, set `DATABASE_URL` to the intended database, then from
 `backend` run:
 
@@ -94,7 +95,13 @@ uv run python -m app.db.import_english_dictionary
 The migration creates the English dictionary and separate user familiarity
 tables. The importer reads the included `data/EJDict.zip` and can be rerun:
 it updates existing headwords while preserving their IDs and familiarity, and
-does not delete headwords removed from a later source. An alternate EJDict
+does not delete headwords removed from a later source. It also adds missing
+headwords from the bundled supplement without replacing existing entries.
+Existing installations must rerun the importer to add these entries. The
+supplement is derived from the [koreader-dicts English–Japanese dictionary](https://danielgregorini.github.io/koreader-dicts/en/en-ja/),
+licensed under CC BY-SA 4.0, and includes separately authored additions. See
+`backend/app/data/english_supplement-NOTICE.md` for attribution, source details,
+and how to recreate the extract. An alternate EJDict
 source archive (containing `src/*.txt`) or UTF-8 tab-separated file can be
 passed as an argument. The included archive is from
 [EJDict-hand](https://github.com/kujirahand/EJDict), distributed by its
@@ -106,8 +113,10 @@ language and each transcript uses the matching parser automatically. Existing
 podcasts default to Japanese; edit their details to correct the language.
 Changing the language does not replace an existing transcript. Select English
 in the browser extension before parsing an English page. Dictionary alternatives
-are separated for display, and EJDict's usage annotations are preserved. Exact contiguous
-dictionary expressions are supported; separated phrasal verbs and automatic
+are separated for display, and EJDict's usage annotations are preserved. Contiguous
+dictionary expressions, including hyphenated entries, are supported. Fallback
+matching handles some participles, plurals, and accented spellings; it does not
+resolve every word form. Separated phrasal verbs and automatic
 sense disambiguation are not currently resolved. Reload an extension page to
 change the selected language. English scores are independent of Japanese
 scores and are saved to the signed-in account.

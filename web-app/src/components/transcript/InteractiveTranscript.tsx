@@ -71,7 +71,15 @@ export default function InteractiveTranscript({ text, language, segmentId, onRat
     if (!text) return;
     fetchJapaneseTokenGroups(text, language)
       .then((groups) => {
-        if (active) setTokens(groups);
+        if (active) {
+          if (import.meta.env.DEV) {
+            const unmatched = groups
+              .filter((group) => group.word_id === null && /[\p{L}\p{N}]/u.test(group.text))
+              .map((group) => group.text);
+            console.log("Unprocessed words:", unmatched);
+          }
+          setTokens(groups);
+        }
       })
       .catch(() => {
         if (active) setError("Could not load word details. Please try again.");

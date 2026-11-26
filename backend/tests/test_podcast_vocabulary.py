@@ -76,3 +76,35 @@ def test_analysis_refreshes_legacy_cache_and_includes_hidden_japanese_groups(mon
     assert cached.fingerprint != old_fingerprint
     assert analyze_chunk(None, chunk, "ja", cached) == (counts, unmatched)
     assert calls == [transcript]
+
+
+def test_english_analysis_refreshes_after_dictionary_additions(monkeypatch):
+    chunk = SimpleNamespace(id=1, user_id=1, transcript=SimpleNamespace(text="playlist"))
+    cached = SimpleNamespace(fingerprint="", counts={}, unmatched=0)
+    session = SimpleNamespace(dictionary_max_id=10)
+    session.scalar = lambda query: session.dictionary_max_id
+    calls = []
+
+    def parse(session, text, user_id, language):
+        calls.append(text)
+        return [SimpleNamespace(word_id=session.dictionary_max_id, text=text)]
+
+    monkeypatch.setattr("app.services.podcast.vocabulary.parse_groups", parse)
+    assert analyze_chunk(session, chunk, "en", cached) == ({"10": 1}, 0)
+    assert analyze_chunk(session, chunk, "en", cached) == ({"10": 1}, 0)
+    session.dictionary_max_id = 11
+    assert analyze_chunk(session, chunk, "en", cached) == ({"11": 1}, 0)
+    assert calls == ["playlist", "playlist"]
+
+
+def test_english_analysis_refreshes_previous_parser_version(monkeypatch):
+    text = "shared ancestry or shared circumstances"
+    old_fingerprint = sha256(("v6\0en\0" + "10\0" + text).encode()).hexdigest()
+    cached = SimpleNamespace(fingerprint=old_fingerprint, counts={"10": 1, "11": 1}, unmatched=0)
+    session = SimpleNamespace(scalar=lambda query: 10)
+    chunk = SimpleNamespace(id=1, user_id=1, transcript=SimpleNamespace(text=text))
+    monkeypatch.setattr("app.services.podcast.vocabulary.parse_groups", lambda *args: [
+        SimpleNamespace(word_id=10, text="shared"), SimpleNamespace(word_id=10, text="shared")
+    ])
+    assert analyze_chunk(session, chunk, "en", cached) == ({"10": 2}, 0)
+    assert cached.fingerprint != old_fingerprint
