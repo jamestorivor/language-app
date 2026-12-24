@@ -285,7 +285,7 @@ def test_invalid_podcast_link(client, details):
     assert response.status_code == 422
 
 
-def test_youtube_transcript_is_saved_by_start_time(client, monkeypatch):
+def test_youtube_transcript_includes_cues_crossing_segment_boundaries(client, monkeypatch):
     calls = []
     def get_transcript(video_id, language):
         calls.append((video_id, language))
@@ -303,7 +303,52 @@ def test_youtube_transcript_is_saved_by_start_time(client, monkeypatch):
     assert episode.status_code == 200
     chunks = client.get(f"/podcasts/{episode.json()['id']}/chunks").json()
     assert calls == [("video123", "ja")]
-    assert [chunk["transcript"]["text"] for chunk in chunks] == ["first crosses boundary", "next", ""]
+    assert [chunk["transcript"]["text"] for chunk in chunks] == ["first crosses boundary", "crosses boundary next", ""]
+
+
+def test_boundary_crossing_subtitles_on_create_replace_and_rebuild(client):
+    captions = (
+        "1\n00:00:00,000 --> 00:00:20,000\nEnds exactly\n\n"
+        "2\n00:00:19,000 --> 00:00:41,000\n😀 Spans three\n\n"
+        "3\n00:00:20,000 --> 00:00:21,000\nStarts exactly"
+    )
+    details = {'title': 'Episode', 'author': 'Author', 'external_transcript': captions,
+               'external_transcript_format': 'srt'}
+    episode_id = client.post('/podcasts', json={**details, 'audio_location': 'boundary',
+        'chunk_interval': 20, 'podcast_details': {'provider': 'spotify', 'id': 'test'}}).json()['id']
+
+    def chunks():
+        return client.get(f'/podcasts/{episode_id}/chunks').json()
+
+    def check(expected):
+        result = chunks()
+        assert [chunk['transcript']['text'] for chunk in result] == expected
+        for chunk in result:
+            transcript = chunk['transcript']
+            for cue in transcript['cues']:
+                value = transcript['text'][cue['start_idx']:cue['end_idx']]
+                if value == '😀 Spans three':
+                    assert (cue['start_ms'], cue['end_ms']) == (19000, 41000)
+        return result
+
+    expected = ['Ends exactly 😀 Spans three', '😀 Spans three Starts exactly', '😀 Spans three']
+    check(expected)
+    assert client.patch(f'/podcasts/{episode_id}', json=details).status_code == 200
+    check(expected)
+    assert client.patch(f'/podcasts/{episode_id}', json={**details, 'chunk_interval': 30}).status_code == 200
+    check(['Ends exactly 😀 Spans three Starts exactly', '😀 Spans three'])
+
+
+def test_generated_segments_keep_untimed_and_open_ended_text_at_its_start():
+    from app.data_access.podcast import _generated_chunk_texts
+
+    snippets = [
+        {'start': 19, 'text': 'no end'},
+        {'start': 19, 'end': 40, 'text': 'ends on boundary'},
+        {'start': 19, 'end': 55, 'text': 'untimed', 'timed': False},
+    ]
+    assert [[item['text'] for item in chunk] for chunk in _generated_chunk_texts(snippets, 60, 20)] == [
+        ['no end', 'ends on boundary', 'untimed'], ['ends on boundary'], []]
 
 
 def test_transcript_fetch_failure_does_not_save_episode(client, monkeypatch):
@@ -482,6 +527,24 @@ def test_vocabulary_ranges_baseline_and_replacement(client, monkeypatch):
     assert updated["episode"]["newly_rated_unique"] == 0
     assert updated["segments_with_text"] == 1
     assert len(calls) == 3
+
+
+def test_overlapping_cues_are_counted_once_for_the_episode(client, monkeypatch):
+    from types import SimpleNamespace
+
+    monkeypatch.setattr('app.services.podcast.vocabulary.parse_groups', lambda session, text, user_id, language: [
+        SimpleNamespace(word_id=int(word), text=word) for word in text.split()
+    ])
+    subtitles = ('1\n00:00:19,000 --> 00:00:41,000\n1 1\n\n'
+                 '2\n00:00:20,000 --> 00:00:21,000\n2')
+    episode_id = client.post('/podcasts', json={
+        'audio_location': 'overlap-vocab', 'title': 'Episode', 'author': 'Author', 'chunk_interval': 20,
+        'podcast_details': {'provider': 'spotify', 'id': 'test'},
+        'external_transcript': subtitles, 'external_transcript_format': 'srt',
+    }).json()['id']
+    result = client.get(f'/podcasts/{episode_id}/vocabulary').json()
+    assert result['episode']['current']['matched_occurrences'] == 3
+    assert [item['current']['matched_occurrences'] for item in result['segments'].values()] == [2, 3, 2]
 
 
 def test_vocabulary_empty_and_other_users(client):

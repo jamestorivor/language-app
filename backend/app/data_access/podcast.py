@@ -10,6 +10,40 @@ from app.db.models.podcast import PodcastChunk, PodcastEpisode, PodcastTranscrip
 from app.services.podcast.vocabulary import reset_baseline
 
 
+def _snippet_end(snippet: dict) -> float | None:
+    """Return a reliable end time; do not infer timing for untimed text."""
+    if snippet.get("timed", True) is False:
+        return None
+    start = snippet.get("start")
+    if isinstance(start, bool) or not isinstance(start, (int, float)) or not isfinite(start) or start < 0:
+        return None
+    end = snippet.get("end")
+    if end is None:
+        duration = snippet.get("duration")
+        if not isinstance(duration, bool) and isinstance(duration, (int, float)) and isfinite(duration) and duration > 0:
+            end = start + duration
+    if isinstance(end, bool) or not isinstance(end, (int, float)) or not isfinite(end) or end <= start:
+        return None
+    return end
+
+
+def _generated_chunk_texts(snippets: list[dict], duration: float, interval: float) -> list[list[dict]]:
+    """Include complete cues in each half-open segment they overlap."""
+    count = ceil(duration / interval)
+    texts: list[list[dict]] = [[] for _ in range(count)]
+    for original in snippets:
+        snippet = {**original, "_source_id": str(uuid4())}
+        start = snippet["start"]
+        if not 0 <= start < duration:
+            continue
+        first = int(start // interval)
+        end = _snippet_end(snippet)
+        last = min(count, ceil(min(end, duration) / interval)) if end is not None else first + 1
+        for index in range(first, max(first + 1, last)):
+            texts[index].append(snippet)
+    return texts
+
+
 def _transcript_data(snippets: list[dict]) -> tuple[str, list[dict]]:
     """Join source cues while retaining their exact code-point spans and times."""
     parts: list[str] = []
@@ -27,15 +61,12 @@ def _transcript_data(snippets: list[dict]) -> tuple[str, list[dict]]:
         start = snippet.get("start")
         if isinstance(start, bool) or not isinstance(start, (int, float)) or not isfinite(start) or start < 0:
             continue
-        end = snippet.get("end")
-        if end is None:
-            duration = snippet.get("duration")
-            if not isinstance(duration, bool) and isinstance(duration, (int, float)) and isfinite(duration) and duration > 0:
-                end = start + duration
-        if isinstance(end, bool) or not isinstance(end, (int, float)) or not isfinite(end) or end <= start:
-            end = None
-        cues.append({"id": str(uuid4()), "start_idx": start_idx, "end_idx": offset,
-                     "start_ms": round(start * 1000), "end_ms": round(end * 1000) if end is not None else None})
+        end = _snippet_end(snippet)
+        cue = {"id": str(uuid4()), "start_idx": start_idx, "end_idx": offset,
+               "start_ms": round(start * 1000), "end_ms": round(end * 1000) if end is not None else None}
+        if "_source_id" in snippet:
+            cue["source_id"] = snippet["_source_id"]
+        cues.append(cue)
     return " ".join(parts), cues
 
 
@@ -54,12 +85,7 @@ def add_episode(session: Session, user_id: int, audio_location: str, title: str,
     try:
         session.flush()
         chunk_count = ceil(duration / chunk_interval)
-        chunk_texts: list[list[dict]] = [[] for _ in range(chunk_count)]
-        if transcript is not None:
-            for snippet in transcript:
-                start = snippet["start"]
-                if 0 <= start < duration:
-                    chunk_texts[int(start // chunk_interval)].append(snippet)
+        chunk_texts = _generated_chunk_texts(transcript or [], duration, chunk_interval)
         for index in range(chunk_count):
             start = index * chunk_interval
             end = min((index + 1) * chunk_interval, duration)
@@ -120,12 +146,15 @@ def list_chunks(session: Session, user_id: int, podcast_id: int):
 def replace_episode_transcript(session: Session, user_id: int, episode_id: int, snippets: list[dict]):
     chunks = list_chunks(session, user_id, episode_id)
     chunk_texts = [[] for _ in chunks]
-    for snippet in snippets:
-        matching = [index for index, chunk in enumerate(chunks) if chunk.start_time <= snippet["start"] < chunk.end_time]
-        if not matching:
+    for original in snippets:
+        snippet = {**original, "_source_id": str(uuid4())}
+        start = snippet["start"]
+        if not any(chunk.start_time <= start < chunk.end_time for chunk in chunks):
             raise HTTPException(status_code=422, detail="A transcript timestamp does not belong to an existing segment.")
-        for index in matching:
-            chunk_texts[index].append(snippet)
+        end = _snippet_end(snippet)
+        for index, chunk in enumerate(chunks):
+            if start < chunk.end_time and (end > chunk.start_time if end is not None else start >= chunk.start_time):
+                chunk_texts[index].append(snippet)
     for chunk, texts in zip(chunks, chunk_texts):
         joined, cues = _transcript_data(texts)
         if chunk.transcript is None:
@@ -138,12 +167,7 @@ def replace_episode_transcript(session: Session, user_id: int, episode_id: int, 
 def rebuild_chunks(session: Session, episode: PodcastEpisode, interval: float, snippets: list[dict] | None):
     chunks = list_chunks(session, episode.user_id, episode.id)
     count = ceil(episode.duration / interval)
-    texts: list[list[dict]] = [[] for _ in range(count)]
-    if snippets is not None:
-        for snippet in snippets:
-            start = snippet["start"]
-            if 0 <= start < episode.duration:
-                texts[int(start // interval)].append(snippet)
+    texts = _generated_chunk_texts(snippets or [], episode.duration, interval)
     for chunk in chunks:
         session.delete(chunk)
     # Delete first so no old transcript or segment survives the replacement.

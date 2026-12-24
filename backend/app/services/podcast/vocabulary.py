@@ -41,6 +41,35 @@ def parse_groups(session: Session, text: str, user_id: int, language: str):
     return add_db_data_to_tokens(session, groups, user_id)
 
 
+def _counts_for_text(session: Session, text: str, user_id: int, language: str):
+    groups = parse_groups(session, text, user_id, language)
+    # Include hidden lexical groups; expressions remain single groups.
+    lexical = [group for group in groups if any(c.isalnum() for c in group.text)]
+    counts = Counter(str(group.word_id) for group in lexical if group.word_id is not None)
+    return dict(counts), sum(1 for group in lexical if group.word_id is None)
+
+
+def _episode_text_without_duplicates(transcript, seen: set[str]) -> str | None:
+    """Remove repeated copies of timed cues from episode-wide counts only."""
+    if transcript is None:
+        return None
+    text = transcript.text
+    duplicates = []
+    for cue in transcript.cues or []:
+        source_id = cue.get("source_id")
+        if not source_id:
+            continue
+        if source_id in seen:
+            duplicates.append((cue["start_idx"], cue["end_idx"]))
+        else:
+            seen.add(source_id)
+    if not duplicates:
+        return None
+    for start, end in reversed(duplicates):
+        text = text[:start] + text[end:]
+    return text
+
+
 def analyze_chunk(session: Session, chunk, language: str, cached):
     text = chunk.transcript.text if chunk.transcript else ""
     if not text.strip():
@@ -53,12 +82,7 @@ def analyze_chunk(session: Session, chunk, language: str, cached):
     fingerprint = sha256((parser_version + "\0" + language + "\0" + dictionary_version + "\0" + text).encode()).hexdigest()
     if cached and cached.fingerprint == fingerprint:
         return cached.counts, cached.unmatched
-    groups = parse_groups(session, text, chunk.user_id, language)
-    # Include matched lexical groups even when they are hidden in the transcript
-    # UI (for example, Japanese particles). Expressions remain single groups.
-    lexical = [group for group in groups if any(c.isalnum() for c in group.text)]
-    counts = Counter(str(group.word_id) for group in lexical if group.word_id is not None)
-    unmatched = sum(1 for group in lexical if group.word_id is None)
+    counts, unmatched = _counts_for_text(session, text, chunk.user_id, language)
     if cached is None:
         cached = PodcastVocabularyAnalysis(chunk_id=chunk.id, fingerprint=fingerprint, counts=dict(counts), unmatched=unmatched)
         session.add(cached)
@@ -127,11 +151,15 @@ def episode_summary(session: Session, episode, chunks):
         select(PodcastVocabularyAnalysis).join(PodcastChunk, PodcastChunk.id == PodcastVocabularyAnalysis.chunk_id)
         .where(PodcastChunk.podcast_id == episode.id, PodcastChunk.user_id == episode.user_id)
     )}
+    seen_cues: set[str] = set()
     for chunk in chunks:
         counts, unmatched = analyze_chunk(session, chunk, episode.language, cached.get(chunk.id))
+        segments[str(chunk.id)] = summarize(counts, unmatched, baseline.scores, current)
+        episode_text = _episode_text_without_duplicates(chunk.transcript, seen_cues)
+        if episode_text is not None:
+            counts, unmatched = _counts_for_text(session, episode_text, chunk.user_id, episode.language) if episode_text.strip() else ({}, 0)
         total_counts.update(counts)
         total_unmatched += unmatched
-        segments[str(chunk.id)] = summarize(counts, unmatched, baseline.scores, current)
     result = {"added_at": episode.added_at, "baseline_at": baseline.captured_at.isoformat(),
               "episode": summarize(total_counts, total_unmatched, baseline.scores, current), "segments": segments,
               "segments_with_text": sum(1 for c in chunks if c.transcript and c.transcript.text.strip()), "segment_count": len(chunks)}
