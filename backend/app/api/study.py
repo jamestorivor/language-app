@@ -73,6 +73,7 @@ class CardResponse(BaseModel):
     target_end: int
     due_at: datetime
     created_at: datetime
+    added_at: datetime
     version: int
     state: str
     review_status: str
@@ -172,19 +173,19 @@ def _utc(value: datetime) -> datetime:
     return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
 
 
-def card_response(card: StudyCard, familiarity: WordStudyFamiliarity, schedule: WordStudySchedule, *, active: bool = True) -> dict:
+def card_response(card: StudyCard, familiarity: WordStudyFamiliarity, schedule: WordStudySchedule, membership: StudyMembership) -> dict:
     result = {name: getattr(card, name) for name in (
         "id", "word_id", "sentence", "target_text", "dictionary_form", "reading", "definitions", "segment_id", "episode_id",
         "episode_title", "sentence_start", "sentence_end", "target_start", "target_end")}
     return {**result, "language": "en" if isinstance(card, EnglishStudyCard) else "ja", "due_at": _utc(schedule.next_eligible_at or schedule.next_review_at),
-            "created_at": _utc(card.created_at), "version": schedule.version,
+            "created_at": _utc(card.created_at), "added_at": _utc(membership.added_at), "version": schedule.version,
             "state": State(schedule.serialized_state["state"]).name.lower(),
             "review_status": schedule.review_status,
             "next_eligible_at": _utc(schedule.next_eligible_at) if schedule.next_eligible_at else None,
             "familiarity_level": familiarity.policy_level, "level_source": familiarity.level_source,
             "manual_level": familiarity.manual_level,
-            "membership_active": active,
-            "is_due": active and schedule.review_status in ("normal", "deferred") and schedule.next_eligible_at is not None
+            "membership_active": membership.active,
+            "is_due": membership.active and schedule.review_status in ("normal", "deferred") and schedule.next_eligible_at is not None
             and _utc(schedule.next_eligible_at) <= utc_now()}
 
 
@@ -308,7 +309,7 @@ def add_card(request: AddCardRequest, db: Session = Depends(get_db), user_id: in
     except IntegrityError:
         db.rollback()
         raise HTTPException(status_code=409, detail="This study card changed concurrently. Please retry.")
-    return card_response(card, familiarity, schedule)
+    return card_response(card, familiarity, schedule, db.get(StudyMembership, card.id))
 
 
 @router.get("/cards", response_model=list[CardResponse])
@@ -327,7 +328,7 @@ def list_cards(due_only: bool = False, segment_id: int | None = None, include_re
     if segment_id is not None:
         stmt = stmt.where(StudyCard.segment_id == segment_id)
     rows = db.execute(stmt.order_by(WordStudySchedule.next_eligible_at, StudyCard.id)).all()
-    return [card_response(card, familiarity, schedule, active=membership.active) for card, familiarity, schedule, membership in rows]
+    return [card_response(card, familiarity, schedule, membership) for card, familiarity, schedule, membership in rows]
 
 
 @router.patch("/cards/{card_id}", response_model=CardResponse)
@@ -353,7 +354,7 @@ def update_card(card_id: int, request: UpdateCardRequest, language: Literal["ja"
     db.commit()
     schedule = _schedule(db, card.id, language)
     db.refresh(schedule)
-    return card_response(card, familiarity, schedule, active=membership.active)
+    return card_response(card, familiarity, schedule, membership)
 
 
 @router.get("/cards/{card_id}/sources")
@@ -446,7 +447,7 @@ def review_card(card_id: int, request: ReviewRequest, language: Literal["ja", "e
         model_version=schedule.model_version, provenance="card"))
     db.commit()
     db.refresh(schedule)
-    return card_response(card, familiarity, schedule)
+    return card_response(card, familiarity, schedule, membership)
 
 
 @router.delete("/cards/{card_id}", status_code=status.HTTP_204_NO_CONTENT)

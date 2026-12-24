@@ -84,6 +84,24 @@ def test_opt_in_multiple_sentences_and_clear_only_wont_learn(setup):
 
 
 
+def test_card_added_at_tracks_reenrollment(setup, monkeypatch):
+    from app.api import study
+
+    client, _ = setup
+    first_day = datetime(2026, 1, 1, 15, 59, tzinfo=timezone.utc)
+    next_day = datetime(2026, 1, 1, 16, 1, tzinfo=timezone.utc)
+    monkeypatch.setattr(study, "utc_now", lambda: first_day)
+    original = client.post("/api/study/cards", json=payload()).json()
+    assert datetime.fromisoformat(original["added_at"]) == first_day
+    assert client.delete(f"/api/study/cards/{original['id']}").status_code == 204
+    monkeypatch.setattr(study, "utc_now", lambda: next_day)
+    readded = client.post("/api/study/cards", json=payload()).json()
+    assert readded["id"] == original["id"]
+    assert readded["created_at"] == original["created_at"]
+    assert datetime.fromisoformat(readded["added_at"]) == next_day
+    assert client.get("/api/study/cards").json()[0]["added_at"] == readded["added_at"]
+
+
 def test_inflected_japanese_card_keeps_context_and_uses_base_reading(setup):
     client, db = setup
     db.scalar(select(PodcastTranscript).where(PodcastTranscript.podcast_chunk_id == 11)).text = "ご飯を食べました。"

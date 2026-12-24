@@ -9,6 +9,7 @@ import * as studyApi from "../src/api/study";
 import * as japaneseApi from "../src/api/japanese";
 import type { StudyCard, StudySource } from "../src/api/study";
 import { defaultStudyShortcuts } from "../src/utils/studyShortcuts";
+import * as studyExport from "../src/utils/studyExport";
 
 vi.mock("../src/api/study", () => ({
   getStudyCards: vi.fn(), getStudySettings: vi.fn(), getStudyStats: vi.fn(), getStudySources: vi.fn(), reviewStudyCard: vi.fn(), deleteStudyCard: vi.fn(), addStudyCard: vi.fn(), updateStudyCard: vi.fn(),
@@ -262,6 +263,38 @@ it("can retry loading study progress without blocking navigation", async () => {
 });
 
 describe("Study List", () => {
+  it("lists cards added today in Singapore and exports only the displayed cards", async () => {
+    const user = userEvent.setup();
+    const current = new Date().toISOString();
+    const todayCard = card({ added_at: current, created_at: "2020-01-01T00:00:00Z" });
+    vi.mocked(studyApi.getStudyCards).mockResolvedValue([
+      todayCard,
+      card({ id: 2, target_text: "犬", added_at: current, familiarity_level: 4 }),
+      card({ id: 3, target_text: "鳥", added_at: "2020-01-01T00:00:00Z" }),
+    ]);
+    const download = vi.spyOn(studyExport, "downloadAnkiCards").mockImplementation(() => {});
+    render(<MemoryRouter initialEntries={["/study/list?view=added-today"]}><StudyList /></MemoryRouter>);
+    expect(await screen.findByRole("heading", { name: "猫" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "犬" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "鳥" })).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Familiarity" }), "2");
+    await user.click(screen.getByRole("button", { name: "Download for Anki (.txt)" }));
+    expect(download).toHaveBeenCalledWith([todayCard], "No definition available.");
+    download.mockRestore();
+  });
+
+  it("compares Singapore calendar dates at midnight and encodes Anki fields on one line", () => {
+    const now = new Date("2026-01-01T16:00:00Z");
+    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-01T15:59:59Z" }), now)).toBe(false);
+    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-01T16:00:00Z" }), now)).toBe(true);
+    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-02T15:59:59Z" }), now)).toBe(true);
+    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-02T16:00:00Z" }), now)).toBe(false);
+    expect(studyExport.ankiExport([
+      card({ dictionary_form: "食べる", reading: "たべる", definitions: ['"eat" & drink', "<consume>"], sentence: "first\tline\nsecond" }),
+      card({ language: "en", target_text: "cat", reading: "", definitions: ["猫"], sentence: "A cat." }),
+    ], "No definition available.")).toBe("食べる<br>たべる\t&quot;eat&quot; &amp; drink; &lt;consume&gt;<br>first&#9;line<br>second\ncat\t猫<br>A cat.");
+  });
+
   it("uses the Japanese base form for the card and its actions", async () => {
     vi.mocked(studyApi.getStudyCards).mockResolvedValue([card({ target_text: "食べました", dictionary_form: "食べる", reading: "たべる", sentence: "食べました。", sentence_end: 6, target_end: 5 })]);
     show(<StudyList />);

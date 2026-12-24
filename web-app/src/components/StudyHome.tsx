@@ -38,7 +38,7 @@ export default function StudyHome() {
     </div>
     <div className="mx-auto max-w-3xl">
 
-    <nav aria-label={t("Study navigation")} className="mt-8 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+    <nav aria-label={t("Study navigation")} className="mt-8 grid gap-3 sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)_minmax(0,1fr)]">
       <Link to="/study/review" aria-label={reviewLabel} className="flex min-h-24 items-center justify-between gap-4 rounded-xl bg-emerald-900 px-5 py-5 text-white transition-colors hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 sm:px-6">
         <span><span className="block text-lg font-semibold">{reviewLabel}</span><span className="mt-1 block text-sm text-emerald-100">{t("Practice your due cards.")}</span></span>
         <span aria-hidden="true" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-white/15 text-xl">→</span>
@@ -46,6 +46,9 @@ export default function StudyHome() {
       <Link to="/study/list" className="flex min-h-20 items-center gap-3 rounded-xl border border-stone-200 bg-white px-5 py-5 text-sm font-semibold text-stone-800 hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">
         <svg aria-hidden="true" viewBox="0 0 24 24" className="h-5 w-5 shrink-0 text-stone-500" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6h11M9 12h11M9 18h11"/><path d="M4 6h.01M4 12h.01M4 18h.01" strokeWidth="3"/></svg>
         {t("Study List")}
+      </Link>
+      <Link to="/study/list?view=added-today" className="flex min-h-20 items-center gap-3 rounded-xl border border-stone-200 bg-white px-5 py-5 text-sm font-semibold text-stone-800 hover:bg-stone-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800">
+        <span aria-hidden="true" className="text-lg text-stone-500">+</span>{t("Added today")}
       </Link>
     </nav>
 

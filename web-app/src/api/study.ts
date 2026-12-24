@@ -21,6 +21,7 @@ export type StudyCard = {
   target_end?: number;
   due_at: string;
   created_at: string;
+  added_at?: string;
   version: number;
   state: string;
   review_status: "normal" | "deferred" | "mastered" | "wont_learn";
