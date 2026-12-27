@@ -6,7 +6,7 @@ import { deleteStudyCard, getStudyCards, updateStudyCard } from "../api/study";
 import type { StudyCard } from "../api/study";
 import StudyContext, { HighlightedSentence } from "./StudyContext";
 import { useStudyLanguage } from "../utils/studyLanguage";
-import { addedOnSingaporeDay, downloadAnkiCards } from "../utils/studyExport";
+import { addedWithinSingaporeDays, downloadAnkiCards } from "../utils/studyExport";
 import "./StudyDesign.css";
 
 type StatusFilter = "all" | "due" | "learning" | "waiting" | "mastered" | "wont_learn" | "removed";
@@ -41,6 +41,7 @@ export default function StudyList() {
   const [studyLanguage] = useStudyLanguage();
   const addedToday = new URLSearchParams(useLocation().search).get("view") === "added-today";
   const [today, setToday] = useState(() => new Date());
+  const [days, setDays] = useState(1);
   const [cards, setCards] = useState<StudyCard[]>([]);
   const [status, setStatus] = useState<StatusFilter>("all");
   const [familiarity, setFamiliarity] = useState<FamiliarityFilter>("all");
@@ -163,15 +164,21 @@ export default function StudyList() {
     const levelMatches = familiarity === "all" || (familiarity === "unrated"
       ? card.familiarity_level === null
       : card.familiarity_level === Number(familiarity));
-    return statusMatches && levelMatches && (!addedToday || addedOnSingaporeDay(card, today));
+    return statusMatches && levelMatches && (!addedToday || addedWithinSingaporeDays(card, today, days));
   });
 
   return <div className="study-list-shell mx-auto max-w-3xl">
     <div className="flex flex-wrap items-center justify-between gap-3">
-      <div><h1 className="text-lg font-semibold text-stone-900">{t(addedToday ? "Added today" : "Study List")}</h1>
-        {addedToday && <><p className="mt-1 text-sm text-stone-500">{t("Today in Singapore (UTC+8)")}</p><p className="mt-1 text-sm text-stone-500">{t("In Anki, enable Allow HTML in fields when importing.")}</p></>}</div>
-      {addedToday && <button type="button" disabled={loading || visible.length === 0} onClick={() => downloadAnkiCards(visible, t("No definition available."))} className="rounded-lg bg-emerald-900 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-50">{t("Download for Anki (.txt)")}</button>}
+      <div><h1 className="text-lg font-semibold text-stone-900">{t(addedToday ? (days === 1 ? "Added today" : "Recently added") : "Study List")}</h1>
+        {addedToday && <><p className="mt-1 text-sm text-stone-500">{t("Calendar days in Singapore (UTC+8); includes today.")}</p><p className="mt-1 text-sm text-stone-500">{t("In Anki, enable Allow HTML in fields when importing.")}</p></>}</div>
+      {addedToday && <button type="button" disabled={loading || visible.length === 0} onClick={() => downloadAnkiCards(visible, t("No definition available."), days)} className="rounded-lg bg-emerald-900 px-4 py-2 text-sm font-semibold text-white hover:bg-emerald-800 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-800 disabled:opacity-50">{t("Download for Anki (.txt)")}</button>}
     </div>
+    {addedToday && <label className="mt-6 block text-sm font-semibold text-stone-700">{t("Date range")}
+      <select value={days} onChange={(event) => setDays(Number(event.target.value))} className="mt-2 block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-normal focus:outline-2 focus:outline-emerald-800 sm:max-w-xs">
+        <option value={1}>{t("Today")}</option>
+        {[2, 3, 4, 5, 6, 7].map((count) => <option key={count} value={count}>{t("Last {count} days", { count })}</option>)}
+      </select>
+    </label>}
     <div className="study-filters mt-6 grid gap-4 sm:grid-cols-2">
       <label className="text-sm font-semibold text-stone-700">{t("Status")}
         <select value={status} onChange={(event) => setStatus(event.target.value as StatusFilter)} className="mt-2 block w-full rounded-lg border border-stone-300 bg-white px-3 py-2 font-normal focus:outline-2 focus:outline-emerald-800">
@@ -187,9 +194,9 @@ export default function StudyList() {
     {error && <p role="alert" className="mt-5 text-sm text-red-700">{t(error)} <button type="button" onClick={() => void refresh()} className="ml-2 rounded-lg border border-red-200 bg-white px-3 py-1 font-semibold text-red-700 hover:bg-red-50 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-red-700">{t("Retry")}</button></p>}
     {notice && <p role="status" className="mt-5 text-sm text-emerald-800">{t(notice)}</p>}
     {loading ? <p className="mt-8 text-stone-500" role="status">{t("Loading study list…")}</p> : !cards.length ? (
-      <p className="mt-8 text-stone-600">{t(addedToday ? "No cards added today match these filters." : "Your Study List is empty. Choose a word in a transcript and select Add to Study.")}</p>
+      <p className="mt-8 text-stone-600">{t(addedToday ? "No cards in this date range match these filters." : "Your Study List is empty. Choose a word in a transcript and select Add to Study.")}</p>
     ) : !visible.length ? (
-      <p className="mt-8 text-stone-600">{t(addedToday ? "No cards added today match these filters." : "No cards match these filters.")}</p>
+      <p className="mt-8 text-stone-600">{t(addedToday ? "No cards in this date range match these filters." : "No cards match these filters.")}</p>
     ) : <>
       <p className="mt-6 text-sm text-stone-500" aria-live="polite">{t(visible.length === 1 ? "{count} card" : "{count} cards", { count: visible.length })}</p>
       <ul className="study-entries mt-3 space-y-3">{visible.map((card) => {

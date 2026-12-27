@@ -10,9 +10,12 @@ function singaporeDateString(date: Date): string {
   return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
-export function addedOnSingaporeDay(card: StudyCard, now: Date): boolean {
+export function addedWithinSingaporeDays(card: StudyCard, now: Date, days: number): boolean {
   const added = new Date(card.added_at ?? card.created_at);
-  return !Number.isNaN(added.getTime()) && singaporeDateString(added) === singaporeDateString(now);
+  if (Number.isNaN(added.getTime())) return false;
+  const date = singaporeDateString(added);
+  const firstDay = singaporeDateString(new Date(now.getTime() - (days - 1) * 24 * 60 * 60 * 1000));
+  return date >= firstDay && date <= singaporeDateString(now);
 }
 
 // Anki imports HTML in text fields. Encode content before adding line breaks so
@@ -31,12 +34,13 @@ export function ankiExport(cards: StudyCard[], noDefinition: string): string {
   }).join("\n");
 }
 
-export function downloadAnkiCards(cards: StudyCard[], noDefinition: string): void {
+export function downloadAnkiCards(cards: StudyCard[], noDefinition: string, days: number): void {
   const blob = new Blob([ankiExport(cards, noDefinition)], { type: "text/plain;charset=utf-8" });
   const url = URL.createObjectURL(blob);
   const link = document.createElement("a");
   link.href = url;
-  link.download = `added-today-${singaporeDateString(new Date())}.txt`;
+  const range = days === 1 ? "today" : `last-${days}-days`;
+  link.download = `added-${range}-${singaporeDateString(new Date())}.txt`;
   document.body.appendChild(link);
   link.click();
   link.remove();

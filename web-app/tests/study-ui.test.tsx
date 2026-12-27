@@ -279,16 +279,42 @@ describe("Study List", () => {
     expect(screen.queryByRole("heading", { name: "鳥" })).toBeNull();
     await user.selectOptions(screen.getByRole("combobox", { name: "Familiarity" }), "2");
     await user.click(screen.getByRole("button", { name: "Download for Anki (.txt)" }));
-    expect(download).toHaveBeenCalledWith([todayCard], "No definition available.");
+    expect(download).toHaveBeenCalledWith([todayCard], "No definition available.", 1);
+    download.mockRestore();
+  });
+
+  it("shows and exports the selected date range with the other filters applied", async () => {
+    const user = userEvent.setup();
+    const yesterday = new Date(Date.now() - 24 * 60 * 60 * 1000).toISOString();
+    const sixDaysAgo = new Date(Date.now() - 6 * 24 * 60 * 60 * 1000).toISOString();
+    const eightDaysAgo = new Date(Date.now() - 8 * 24 * 60 * 60 * 1000).toISOString();
+    const first = card({ added_at: yesterday });
+    const second = card({ id: 2, target_text: "犬", added_at: sixDaysAgo, familiarity_level: 4 });
+    vi.mocked(studyApi.getStudyCards).mockResolvedValue([first, second, card({ id: 3, target_text: "鳥", added_at: eightDaysAgo })]);
+    const download = vi.spyOn(studyExport, "downloadAnkiCards").mockImplementation(() => {});
+    render(<MemoryRouter initialEntries={["/study/list?view=added-today"]}><StudyList /></MemoryRouter>);
+    await screen.findByText("No cards in this date range match these filters.");
+    expect((screen.getByRole("button", { name: "Download for Anki (.txt)" }) as HTMLButtonElement).disabled).toBe(true);
+    await user.selectOptions(screen.getByRole("combobox", { name: "Date range" }), "7");
+    expect(screen.getByRole("heading", { name: "猫" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "犬" })).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "鳥" })).toBeNull();
+    await user.selectOptions(screen.getByRole("combobox", { name: "Familiarity" }), "2");
+    await user.click(screen.getByRole("button", { name: "Download for Anki (.txt)" }));
+    expect(download).toHaveBeenCalledWith([first], "No definition available.", 7);
     download.mockRestore();
   });
 
   it("compares Singapore calendar dates at midnight and encodes Anki fields on one line", () => {
     const now = new Date("2026-01-01T16:00:00Z");
-    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-01T15:59:59Z" }), now)).toBe(false);
-    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-01T16:00:00Z" }), now)).toBe(true);
-    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-02T15:59:59Z" }), now)).toBe(true);
-    expect(studyExport.addedOnSingaporeDay(card({ added_at: "2026-01-02T16:00:00Z" }), now)).toBe(false);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "2026-01-01T15:59:59Z" }), now, 1)).toBe(false);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "2026-01-01T16:00:00Z" }), now, 1)).toBe(true);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "2026-01-02T15:59:59Z" }), now, 1)).toBe(true);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "2026-01-02T16:00:00Z" }), now, 1)).toBe(false);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "2025-12-26T15:59:59Z" }), now, 7)).toBe(false);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "2025-12-26T16:00:00Z" }), now, 7)).toBe(true);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "2026-01-02T16:00:00Z" }), now, 7)).toBe(false);
+    expect(studyExport.addedWithinSingaporeDays(card({ added_at: "invalid" }), now, 7)).toBe(false);
     expect(studyExport.ankiExport([
       card({ dictionary_form: "食べる", reading: "たべる", definitions: ['"eat" & drink', "<consume>"], sentence: "first\tline\nsecond" }),
       card({ language: "en", target_text: "cat", reading: "", definitions: ["猫"], sentence: "A cat." }),
