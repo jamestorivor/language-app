@@ -151,8 +151,9 @@ function SegmentPlayer({ segment, isPinned, pinnedSize, onChangePinnedSize, onTo
   const { t } = useLanguage();
   const [episode, setEpisode] = useState<EpisodeResponse>();
   const [error, setError] = useState(false);
+  const [syncError, setSyncError] = useState(false);
   const handlePlaybackStart = useCallback(() => {
-    if (episode) saveLastWatched(episode, segment.start_time);
+    if (episode) void saveLastWatched(episode, segment.start_time).then(() => setSyncError(false)).catch(() => setSyncError(true));
   }, [episode, segment.start_time]);
 
   useEffect(() => {
@@ -203,6 +204,7 @@ function SegmentPlayer({ segment, isPinned, pinnedSize, onChangePinnedSize, onTo
         onPlaybackStart={handlePlaybackStart}
         contextTime={playableContext}
       />
+      {syncError && <p role="alert" className="mt-3 text-sm text-red-700">{t("Could not sync last watched. Play the segment again to retry.")}</p>}
     </>
   );
 }

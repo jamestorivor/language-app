@@ -64,6 +64,8 @@ export default function PodcastSegments() {
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [editError, setEditError] = useState("");
+  const [lastWatched, setLastWatched] = useState<number | null>(null);
+  const [lastWatchedError, setLastWatchedError] = useState(false);
 
   async function saveDetails(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -124,7 +126,28 @@ export default function PodcastSegments() {
     loadSegments();
     void getVocabulary(id).then(setVocabulary).catch(() => setVocabularyError(true));
   }, [podcastId]);
-  const lastWatched = episode ? getLastWatched(episode) : null;
+  useEffect(() => {
+    if (!episode) return;
+    let active = true;
+    let sequence = 0;
+    const refresh = () => {
+      const current = ++sequence;
+      void getLastWatched(episode).then((position) => {
+        if (active && current === sequence) { setLastWatched(position); setLastWatchedError(false); }
+      }).catch(() => {
+        if (active && current === sequence) setLastWatchedError(true);
+      });
+    };
+    const refreshWhenVisible = () => { if (document.visibilityState === "visible") refresh(); };
+    refresh();
+    window.addEventListener("focus", refresh);
+    document.addEventListener("visibilitychange", refreshWhenVisible);
+    return () => {
+      active = false;
+      window.removeEventListener("focus", refresh);
+      document.removeEventListener("visibilitychange", refreshWhenVisible);
+    };
+  }, [episode]);
   const lastWatchedSegment = lastWatched === null ? undefined : segements.find(
     (segment) => segment.start_time <= lastWatched && lastWatched < segment.end_time,
   );
@@ -199,6 +222,7 @@ export default function PodcastSegments() {
         <p className="mt-1 text-sm text-stone-500">
           {t("Pick up anywhere to listen and read along.")}
         </p>
+        {lastWatchedError && <p role="alert" className="mt-2 text-sm text-red-700">{t("Could not load last watched. Please try again.")}</p>}
         <ul className="mt-5 grid gap-3 sm:grid-cols-2">
           {segements.map((segment, index) => (
             <li key={segment.id}>

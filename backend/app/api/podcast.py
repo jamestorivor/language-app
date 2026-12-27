@@ -1,5 +1,6 @@
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy.orm import Session
+from sqlalchemy import update
 from urllib.parse import parse_qs, urlparse
 import re
 
@@ -10,6 +11,8 @@ from app.services.podcast.external_transcript import parse_external_transcript
 from app.data_access import podcast as data
 from app.db.session import get_db
 from app.auth import current_user_id
+from app.db.models.podcast import PodcastEpisode
+from app.schemas import LastWatchedResponse, LastWatchedUpdate
 from app.schemas import PodcastChunkCreate, PodcastChunkResponse, PodcastEpisodeCreate, PodcastEpisodeUpdate, PodcastEpisodeResponse, PodcastTranscriptCreate, PodcastTranscriptResponse
 
 router = APIRouter(prefix="/podcasts", tags=["podcasts"])
@@ -59,6 +62,30 @@ def delete_episode(episode_id: int, db: Session = Depends(get_db), user_id: int 
         raise HTTPException(status_code=404, detail="Episode not found")
     data.delete_episode(db, episode)
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.get("/{episode_id}/last-watched", response_model=LastWatchedResponse)
+def read_last_watched(episode_id: int, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)):
+    episode = data.get_episode(db, user_id, episode_id)
+    if episode is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    return LastWatchedResponse(segment_start=episode.last_watched)
+
+
+@router.put("/{episode_id}/last-watched", response_model=LastWatchedResponse)
+def update_last_watched(episode_id: int, request: LastWatchedUpdate, db: Session = Depends(get_db), user_id: int = Depends(current_user_id)):
+    episode = data.get_episode(db, user_id, episode_id)
+    if episode is None:
+        raise HTTPException(status_code=404, detail="Episode not found")
+    if request.segment_start >= episode.duration:
+        raise HTTPException(status_code=422, detail="Segment start must be within the episode")
+    statement = update(PodcastEpisode).where(PodcastEpisode.id == episode_id, PodcastEpisode.user_id == user_id)
+    if request.only_if_empty:
+        statement = statement.where(PodcastEpisode.last_watched.is_(None))
+    db.execute(statement.values(last_watched=request.segment_start))
+    db.commit()
+    db.refresh(episode)
+    return LastWatchedResponse(segment_start=episode.last_watched)
 
 
 @router.patch("/{episode_id}", response_model=PodcastEpisodeResponse)

@@ -22,6 +22,7 @@ class PodcastEpisode(Base):
     title: Mapped[str]
     author: Mapped[str]
     duration: Mapped[float]
+    last_watched: Mapped[float | None] = mapped_column(nullable=True)
     language: Mapped[str] = mapped_column(String(2), nullable=False, default="ja", server_default=text("'ja'"))
     added_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True,

@@ -331,6 +331,15 @@ class PodcastEpisodeResponse(BaseModel):
     added_at: datetime | None
 
 
+class LastWatchedUpdate(BaseModel):
+    segment_start: float = Field(ge=0, allow_inf_nan=False)
+    only_if_empty: bool = False
+
+
+class LastWatchedResponse(BaseModel):
+    segment_start: float | None
+
+
 class PodcastChunkCreate(BaseModel):
     start_time: float = Field(ge=0, allow_inf_nan=False)
     end_time: float = Field(gt=0, allow_inf_nan=False)

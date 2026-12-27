@@ -82,6 +82,8 @@
   "Pick up anywhere to listen and read along.": "好きなところから聞きながら読み進めましょう。",
   "Segment": "セグメント",
   "Last watched": "前回視聴",
+  "Could not sync last watched. Play the segment again to retry.": "前回視聴を同期できませんでした。もう一度再生してお試しください。",
+  "Could not load last watched. Please try again.": "前回視聴を読み込めませんでした。もう一度お試しください。",
   "← All segments": "← すべてのセグメント",
   "Segment navigation": "セグメントの移動",
   "← Previous segment": "← 前のセグメント",

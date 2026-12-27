@@ -67,6 +67,28 @@ def test_episode_and_chunk_lifecycle(client):
     assert len(client.get(f'/podcasts/{episode_id}/chunks').json()) == 3
 
 
+def test_last_watched_is_account_scoped_and_preserves_legacy_imports(client):
+    from app.auth import current_user_id
+
+    episode_id = client.post('/podcasts', json={
+        'audio_location': 'last-watched', 'title': 'Episode', 'author': 'Author',
+        'chunk_interval': 20, 'podcast_details': {'provider': 'spotify', 'id': 'episode'},
+    }).json()['id']
+    path = f'/podcasts/{episode_id}/last-watched'
+    assert client.get(path).json() == {'segment_start': None}
+    assert client.put(path, json={'segment_start': 20, 'only_if_empty': True}).json() == {'segment_start': 20}
+    assert client.put(path, json={'segment_start': 40}).json() == {'segment_start': 40}
+    assert client.put(path, json={'segment_start': 0, 'only_if_empty': True}).json() == {'segment_start': 40}
+    # A separate request/DB session observes the saved value.
+    assert client.get(path).json() == {'segment_start': 40}
+    for value in (-1, 60, 100):
+        assert client.put(path, json={'segment_start': value}).status_code == 422
+    assert client.get(path).json() == {'segment_start': 40}
+    app.dependency_overrides[current_user_id] = lambda: 2
+    assert client.get(path).status_code == 404
+    assert client.put(path, json={'segment_start': 0}).status_code == 404
+
+
 def test_update_segment_length_rebuilds_transcripts_and_details(client):
     episode_id = client.post('/podcasts', json={
         'audio_location': 'audio', 'title': 'Before', 'author': 'Author',

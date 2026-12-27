@@ -49,6 +49,7 @@ Using POS and commonness to rank.
 Set `YOUTUBE_API_KEY` for YouTube videos and `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` for Spotify episodes in the backend environment. `SPOTIFY_MARKET` optionally selects the Spotify market (defaults to `SG`). Episode creation reads duration from provider metadata; it does not download media.
 
 Podcast vocabulary estimates and English review cards require the latest database migration (`alembic upgrade head`).
+Last-watched podcast markers also require this migration. Existing browser-local markers are imported when their episode is opened, if the account does not already have a marker.
 The same migration step is required before saving words as “Won’t learn” on an
 existing database; without it, the database rejects the new status.
 Ratings are captured when an episode's transcript is added. Existing episodes get a dated

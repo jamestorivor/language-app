@@ -51,6 +51,22 @@ async function getEpisodeById(episode_id: number): Promise<EpisodeResponse> {
   });
 }
 
+async function getLastWatchedPosition(episodeId: number): Promise<number | null> {
+  const response = await loggedFetch("podcast.getLastWatched", new URL(`${API_PREFIX}/${episodeId}/last-watched`, API_BASE_URL));
+  if (!response.ok) throw new Error(`Could not load last watched (response ${response.status}).`);
+  return (await response.json() as { segment_start: number | null }).segment_start;
+}
+
+async function updateLastWatchedPosition(episodeId: number, segmentStart: number, onlyIfEmpty = false): Promise<number | null> {
+  const response = await loggedFetch("podcast.updateLastWatched", new URL(`${API_PREFIX}/${episodeId}/last-watched`, API_BASE_URL), {
+    method: "PUT",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ segment_start: segmentStart, only_if_empty: onlyIfEmpty }),
+  });
+  if (!response.ok) throw new Error(`Could not sync last watched (response ${response.status}).`);
+  return (await response.json() as { segment_start: number | null }).segment_start;
+}
+
 async function updateEpisode(episodeId: number, details: { title: string; author: string; language: PodcastLanguage; external_transcript?: string; external_transcript_format?: TranscriptFileFormat; chunk_interval?: number; refresh_youtube_transcript?: boolean }): Promise<EpisodeResponse> {
   const response = await loggedFetch("podcast.update", new URL(`${API_PREFIX}/${episodeId}`, API_BASE_URL), {
     method: "PATCH",
@@ -106,6 +122,8 @@ export {
   createEpisode,
   getSegments,
   getEpisodeById,
+  getLastWatchedPosition,
+  updateLastWatchedPosition,
   getSegmentById,
   updateEpisode,
   deleteEpisode,
