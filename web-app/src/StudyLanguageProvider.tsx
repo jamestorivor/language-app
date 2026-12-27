@@ -13,29 +13,66 @@ export function StudyLanguageProvider({ children, accountControl }: { children: 
   const [selection, setSelection] = useState<StudyLanguage | null>(null);
   const [level, setLevel] = useState("");
   const [loadError, setLoadError] = useState<"unavailable" | "configuration" | null>(null);
+  const [retrying, setRetrying] = useState(false);
   const [saveError, setSaveError] = useState(false);
   const [saving, setSaving] = useState(false);
   const [attempt, setAttempt] = useState(0);
   const savingRef = useRef(false);
 
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
+    const { signal } = controller;
+    const retryDelays = [1000, 2000, 4000, 8000];
     setLoadError(null);
-    void loggedFetch("profile.read", new URL("profile", API_BASE_URL)).then(async (response) => {
-      if (response.status === 503) {
-        if (active) setLoadError("configuration");
-        return;
+    setRetrying(false);
+
+    async function loadProfile() {
+      for (let index = 0; index <= retryDelays.length && !signal.aborted; index++) {
+        let response: Response | undefined;
+        try {
+          response = await loggedFetch("profile.read", new URL("profile", API_BASE_URL), { signal });
+        } catch {
+          if (signal.aborted) return;
+        }
+        if (signal.aborted) return;
+        if (response?.status === 503) {
+          const body = await response.clone().json().catch(() => null);
+          if (signal.aborted) return;
+          if (body?.detail === "Authentication is not configured") {
+            setLoadError("configuration");
+            return;
+          }
+        }
+        if (response?.ok) {
+          try {
+            const profile = await response.json();
+            if (profile.learning_language !== "ja" && profile.learning_language !== "en") throw new Error("Invalid learning language");
+            if (!signal.aborted) {
+              setLanguage(profile.learning_language);
+              setLevels({ ja: profile.levels?.ja ?? null, en: profile.levels?.en ?? null });
+              setOnboardingRequired(profile.onboarding_required === true);
+              setRetrying(false);
+            }
+          } catch {
+            if (!signal.aborted) setLoadError("unavailable");
+          }
+          return;
+        }
+        const transient = !response || response.status === 408 || response.status === 429 || response.status >= 500;
+        if (!transient || index === retryDelays.length) {
+          setLoadError("unavailable");
+          return;
+        }
+        setRetrying(true);
+        await new Promise<void>((resolve) => {
+          const timer = window.setTimeout(() => { signal.removeEventListener("abort", cancel); resolve(); }, retryDelays[index]);
+          function cancel() { window.clearTimeout(timer); resolve(); }
+          signal.addEventListener("abort", cancel, { once: true });
+        });
       }
-      if (!response.ok) throw new Error("Could not load profile");
-      const profile = await response.json();
-      if (profile.learning_language !== "ja" && profile.learning_language !== "en") throw new Error("Invalid learning language");
-      if (active) {
-        setLanguage(profile.learning_language);
-        setLevels({ ja: profile.levels?.ja ?? null, en: profile.levels?.en ?? null });
-        setOnboardingRequired(profile.onboarding_required === true);
-      }
-    }).catch(() => { if (active) setLoadError("unavailable"); });
-    return () => { active = false; };
+    }
+    void loadProfile();
+    return () => controller.abort();
   }, [attempt]);
 
   async function chooseLanguage(next: StudyLanguage, selectedLevel?: string) {
@@ -94,8 +131,14 @@ export function StudyLanguageProvider({ children, accountControl }: { children: 
     finally { savingRef.current = false; setSaving(false); }
   }
 
-  if (loadError) return <main className="p-8" role="alert">{t(loadError === "configuration" ? "The server is not configured for sign-in. Check the backend authentication settings and restart it." : "Could not load your learning language.")} <button className="underline" onClick={() => setAttempt((value) => value + 1)}>{t("Try again")}</button></main>;
-  if (!language) return <p className="p-8" role="status">{t("Loading your profile…")}</p>;
+  if (loadError) return <main className="p-8" role="alert">
+    <p>{t(loadError === "configuration" ? "The server is not configured for sign-in. Check the backend authentication settings and restart it." : "Could not connect to your profile. The service may be temporarily unavailable.")}</p>
+    <div className="mt-4 flex flex-wrap gap-3">
+      <button type="button" className="rounded-lg bg-emerald-900 px-4 py-2 font-semibold text-white hover:bg-emerald-800" onClick={() => setAttempt((value) => value + 1)}>{t("Try again")}</button>
+      <button type="button" className="rounded-lg border border-stone-300 bg-white px-4 py-2 font-semibold text-stone-700 hover:bg-stone-50" onClick={() => window.location.reload()}>{t("Refresh page")}</button>
+    </div>
+  </main>;
+  if (!language) return <p className="p-8" role="status">{t(retrying ? "Connecting to your profile… The service may be starting; trying again." : "Loading your profile…")}</p>;
   if (onboardingRequired) return <main className="min-h-screen bg-[#f7f7f4] px-6 py-8 text-stone-950 sm:py-12">
     <div className="mx-auto max-w-xl">
       <div className="flex items-center justify-between gap-4">

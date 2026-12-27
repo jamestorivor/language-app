@@ -11,6 +11,7 @@ from uuid import UUID, uuid4
 
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.responses import JSONResponse
+from sqlalchemy.exc import DBAPIError, InterfaceError, OperationalError
 
 request_id_context: ContextVar[str | None] = ContextVar("request_id", default=None)
 logger = logging.getLogger("language_app")
@@ -46,15 +47,18 @@ class RequestLoggingMiddleware(BaseHTTPMiddleware):
             except Exception as exc:
                 # Exception messages may include SQL, connection strings, or user text.
                 frames = traceback.extract_tb(exc.__traceback__)
+                unavailable = isinstance(exc, (OperationalError, InterfaceError)) or (isinstance(exc, DBAPIError) and exc.connection_invalidated)
+                status = 503 if unavailable else 500
                 log_event(logging.ERROR, "request_failed", method=request.method,
                           route=getattr(request.scope.get("route"), "path", "unmatched"),
-                          status=500, duration_ms=round((time.perf_counter() - start) * 1000, 1),
+                          status=status, duration_ms=round((time.perf_counter() - start) * 1000, 1),
                           error_type=type(exc).__name__,
                           frames=[f"{os.path.basename(frame.filename)}:{frame.lineno}:{frame.name}" for frame in frames])
                 # Return through the outer CORS middleware; otherwise Starlette's
                 # server-error handler generates the response outside CORS and
                 # browsers report the backend failure as a misleading CORS error.
-                return JSONResponse({"detail": "Internal Server Error"}, status_code=500,
+                detail = "Database temporarily unavailable" if unavailable else "Internal Server Error"
+                return JSONResponse({"detail": detail}, status_code=status,
                                     headers={"X-Request-ID": request_id})
             response.headers["X-Request-ID"] = request_id
             level = logging.ERROR if response.status_code >= 500 else logging.WARNING if response.status_code >= 400 else logging.INFO

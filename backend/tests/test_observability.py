@@ -98,3 +98,26 @@ def test_allowed_browser_origin_receives_cors_headers_for_backend_errors():
     assert response.headers["x-request-id"]
     assert response.json() == {"detail": "Internal Server Error"}
     assert "access-control-allow-origin" not in blocked.headers
+
+
+def test_database_disconnect_returns_safe_retryable_response():
+    from sqlalchemy.exc import OperationalError
+
+    app = FastAPI()
+    app.add_middleware(RequestLoggingMiddleware)
+
+    @app.get("/profile")
+    async def profile():
+        raise OperationalError("secret SQL", {}, Exception("secret connection detail"))
+
+    records = CollectRecords()
+    logger.addHandler(records)
+    try:
+        response = TestClient(app).get("/profile")
+    finally:
+        logger.removeHandler(records)
+    assert response.status_code == 503
+    assert response.json() == {"detail": "Database temporarily unavailable"}
+    assert response.headers["X-Request-ID"]
+    assert records.records[-1]["status"] == 503
+    assert "secret" not in json.dumps(records.records)
